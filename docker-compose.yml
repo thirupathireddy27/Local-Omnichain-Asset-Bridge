@@ -1,0 +1,66 @@
+version: '3.8'
+
+services:
+  chain-a:
+    build:
+      context: .
+      dockerfile: Dockerfile.chain
+    command: npx hardhat node --port 8545 --config hardhat.config.chainA.js
+    ports:
+      - "8545:8545"
+    networks:
+      - bridge-net
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1:8545" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  chain-b:
+    build:
+      context: .
+      dockerfile: Dockerfile.chain
+    command: npx hardhat node --port 9545 --config hardhat.config.chainB.js
+    ports:
+      - "9545:9545"
+    networks:
+      - bridge-net
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1:9545" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  relayer:
+    build: ./relayer
+    restart: on-failure
+    depends_on:
+      chain-a:
+        condition: service_healthy
+      chain-b:
+        condition: service_healthy
+    networks:
+      - bridge-net
+    environment:
+      - CHAIN_A_RPC_URL=http://chain-a:8545
+      - CHAIN_B_RPC_URL=http://chain-b:9545
+      - DEPLOYER_PRIVATE_KEY=${DEPLOYER_PRIVATE_KEY}
+      - CONFIRMATION_DEPTH=3
+      - DB_PATH=/usr/src/app/data/processed_nonces.db
+      # Address placeholders - In a real setup, we'd need to deploy via a script that runs against these containers
+      # and populates a shared volume or config.
+      # For this task, we will assume deployment scripts are run LOCALLY against the exposed ports,
+      # and the user provides the addresses in .env which are passed here.
+      - BRIDGE_LOCK_ADDRESS=${BRIDGE_LOCK_ADDRESS}
+      - GOVERNANCE_EMERGENCY_ADDRESS=${GOVERNANCE_EMERGENCY_ADDRESS}
+      - BRIDGE_MINT_ADDRESS=${BRIDGE_MINT_ADDRESS}
+      - GOVERNANCE_VOTING_ADDRESS=${GOVERNANCE_VOTING_ADDRESS}
+    volumes:
+      - relayer_data:/usr/src/app/data
+
+volumes:
+  relayer_data:
+
+
+networks:
+  bridge-net:
